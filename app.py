@@ -1,51 +1,38 @@
-from langchain.tools import tool
+from langgraph.checkpoint.memory import InMemorySaver  
 from langchain.agents import create_agent
-from langchain.chat_models import init_chat_model
+from langchain.tools import tool
 from langchain_openai import OpenAIEmbeddings
+from langchain_chroma import Chroma 
 from dotenv import load_dotenv
-from langchain_chroma import Chroma
 import gradio as gr
-import os
-import chromadb
 
 load_dotenv()
-
-model = init_chat_model("gpt-4.1")
 embeddings = OpenAIEmbeddings(model="text-embedding-3-large")
-client = chromadb.PersistentClient(path="./vector_db")
 
-
-vector_store_from_client = Chroma(
-    client=client,
-    collection_name="chroma.sqlite3",
+vector_store = Chroma(
+    collection_name="langchain",
     embedding_function=embeddings,
-)
+    persist_directory="vector_db")
 
-@tool(response_format="content_and_artifact")
-def retrieve_context(query: str):
-    """Retrieve information to help answer a query."""
-    retrieved_docs = vector_store_from_client.similarity_search(query, k=5)
+@tool
+def get_info(query: str) -> str:
+    """Get relevant document from the vector store."""
+    results = vector_store.similarity_search(query, k=10)
     serialized = "\n\n".join(
         (f"Source: {doc.metadata}\nContent: {doc.page_content}")
-        for doc in retrieved_docs
+        for doc in results
     )
-    return serialized, retrieved_docs
+    print("RESULTS",results)
+    return serialized, results
 
-tools = [retrieve_context]
-
-
-
-# If desired, specify custom instructions
-prompt = (
-    "You have access to a tool that retrieves context from a Insurellm. "
-    "Use the tool to help answer user queries."
-)
-agent = create_agent(model, tools, system_prompt=prompt)
-
+agent = create_agent("gpt-4o-mini", 
+                    tools = [get_info], 
+                    checkpointer=InMemorySaver())
 
 def chat(question, history):
-    answers = [x for x in agent.stream({"messages": [{"role": "user", "content": question}]} )] 
-    return  answers[-1]['model']['messages'][-1].content
+    response = agent.invoke({"messages": [{"role": "user", "content": question}]},
+                            {"configurable": {"thread_id": "1"}})
+    return  response['messages'][-1].content
 
 demo = gr.ChatInterface(chat)
-demo.launch(inbrowser=True, server_name="0.0.0.0", server_port=int(os.getenv("PORT", 7860)))
+demo.launch(inbrowser=True, server_name="0.0.0.0", server_port=7860)
