@@ -8,6 +8,10 @@ from langchain.tools import tool
 from langchain_openai import OpenAIEmbeddings
 from langchain_chroma import Chroma
 
+
+from dotenv import load_dotenv
+load_dotenv(override=True)
+
 if not os.getenv("OPENAI_API_KEY"):
     raise RuntimeError("OPENAI_API_KEY not set")
 os.environ["OPENAI_API_KEY"] = os.environ["OPENAI_API_KEY"].strip()
@@ -22,6 +26,7 @@ vector_store = Chroma(
 
 @tool
 def get_info(query: str) -> str:
+    """Retrieves information from the vector store."""
     results = vector_store.similarity_search(query, k=10)
     serialized = "\n\n".join(
         f"Source: {doc.metadata}\nContent: {doc.page_content}"
